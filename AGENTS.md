@@ -10,9 +10,10 @@
  ## Rules & Conventions 
  - **Main Branch:** The official production branch is permanently set to `master`; all production-ready code must be merged to this branch only 
  - **Styling:** Implement all UI styling using Tailwind CSS v4. The primary CSS entry point is `src/styles/globals.css`.
- - **Architecture:** Enforce strict separation of concerns by maintaining the frontend application within the `app/` directory (Next.js App Router) and all backend logic within the `app/api/` directory
- - **Environment Variables:** Retrieve all local secrets and configuration values exclusively from the `.env.local` file; never hardcode API keys, credentials, or sensitive environment values directly in source code 
- - **Supabase Client:** Use `@/lib/supabase/server` for server-side operations and `@/lib/supabase/client` for client-side operations. For administrative tasks, use `@supabase/supabase-js` with the `SUPABASE_SERVICE_ROLE_KEY`.
+ - **Architecture:** Everything lives under `src/`. Routes/API in `src/app/` (App Router); UI in `src/component/{elements,blocks,pages}`; shared layouts in `src/layout`; client data layer in `src/services` (axios + `services/api/*`), `src/hooks` (TanStack Query), `src/store` (Zustand), `src/utils` (yup schemas in `validationSchema.ts`); server-only helpers in `src/lib/server` and `src/providers` for the React Query/top-loader provider.
+ - **Auth:** Authentication is **Clerk-only** (the new `@clerk/react` signals/future API — `signUp.password()`, `signUp.verifications.sendEmailCode()/verifyEmailCode()`, `signIn.password()`, `finalize({ navigate })`). There is NO custom OTP flow. The Clerk webhook (`/api/clerk-webhook`) provisions the Supabase `users` row on `user.created`.
+ - **Data access:** Because the browser has no Supabase session under Clerk, `auth.uid()` is always NULL and RLS denies anon by default (see migration `007_clerk_rls_lockdown.sql`). ALL privileged reads/writes go through `src/app/api/*` route handlers using the service-role admin client (`@/lib/supabase/admin`) after resolving the Clerk user via `@/lib/server/auth` (`requireUser` / `requirePaidUser`). Do NOT query protected tables from client components.
+ - **Environment Variables:** Retrieve all local secrets and configuration values exclusively from the `.env.local` file; never hardcode API keys, credentials, or sensitive environment values directly in source code. Set `NEXT_PUBLIC_SITE_URL` for correct SEO metadata/sitemap URLs.
  
  ## Supabase Structure 
  - `supabase/migrations/` — Database schema and RLS policies
