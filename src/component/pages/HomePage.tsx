@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { motion } from 'motion/react';
+import dynamic from 'next/dynamic';
 import {
 
   ArrowRight,
@@ -35,27 +35,34 @@ import {
 } from 'lucide-react';
 
 import Navbar from '@/component/blocks/Navbar';
-import Aurora from '@/component/elements/Aurora';
-import Antigravity from '@/component/elements/Antigravity';
 import VariableProximity from '@/component/elements/VariableProximity';
-import BorderGlow from '@/component/elements/BorderGlow';
 import SectionReveal from '@/component/elements/SectionReveal';
+import { useHeavyVisualsEnabled } from '@/hooks';
 
+// Decorative WebGL — three.js / ogl are heavy and purely cosmetic, so they are
+// code-split out of the initial bundle and mounted client-side only, gated by
+// useHeavyVisualsEnabled (desktop + idle only). See that hook for the criteria.
+const Aurora = dynamic(() => import('@/component/elements/Aurora'), { ssr: false });
+const Antigravity = dynamic(() => import('@/component/elements/Antigravity'), { ssr: false });
 
 export default function Home() {
   const [showCourses, setShowCourses] = useState(false);
   const headlineRef = React.useRef(null);
+  const heavyVisuals = useHeavyVisualsEnabled();
 
   return (
     <div className="antialiased bg-brand-950 text-slate-200 selection:bg-accent-400/30 selection:text-white">
-      {/* Aurora background */}
-      <div className="fixed inset-0 pointer-events-none z-0 opacity-70">
-        <Aurora
-          colorStops={['#020617', '#007bff', '#00d2ff']}
-          amplitude={1.0}
-          blend={0.5}
-        />
-      </div>
+      {/* Aurora background — desktop/idle only; the ambient-orb gradient below
+          is the fallback everywhere else. */}
+      {heavyVisuals && (
+        <div className="fixed inset-0 pointer-events-none z-0 opacity-70">
+          <Aurora
+            colorStops={['#020617', '#007bff', '#00d2ff']}
+            amplitude={1.0}
+            blend={0.5}
+          />
+        </div>
+      )}
 
       {/* Ambient Background Lighting */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
@@ -71,31 +78,19 @@ export default function Home() {
         {/* HERO SECTION */}
         <section className="hero-section min-h-screen relative flex items-center pt-20 overflow-hidden bg-transparent">
           <div className="max-w-7xl mx-auto px-6 grid lg:grid-cols-2 gap-16 items-center relative z-10">
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-              className="z-10"
-            >
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ delay: 0.2, duration: 0.5 }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full surface-panel border-accent-400/30 text-accent-400 text-xs font-bold tracking-wider uppercase mb-8 shadow-sm"
-              >
+            {/* Entrance animations are CSS-driven (see globals.css) so above-the-
+                fold content — especially the LCP <p> — paints at first paint
+                instead of waiting for JS hydration. */}
+            <div className="z-10">
+              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full surface-panel border-accent-400/30 text-accent-400 text-xs font-bold tracking-wider uppercase mb-8 shadow-sm animate-fade-in">
                 <span className="relative flex h-2.5 w-2.5">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-brand-500"></span>
                 </span>
                 Enrollment Open for Q4 2026
-              </motion.div>
+              </div>
 
-              <motion.div
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.4, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-                ref={headlineRef}
-              >
+              <div ref={headlineRef}>
                 <h1 className="text-5xl lg:text-7xl font-bold leading-[1.1] mb-6 text-gradient">
                   <VariableProximity
                     label="Master the Digital Craft. Build the Future."
@@ -106,48 +101,40 @@ export default function Home() {
                     falloff="gaussian"
                   />
                 </h1>
-              </motion.div>
+              </div>
 
-              <motion.p 
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.6, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-                className="text-slate-400 text-lg lg:text-xl font-light mb-10 max-w-lg leading-relaxed"
-              >
+              <p className="text-slate-400 text-lg lg:text-xl font-light mb-10 max-w-lg leading-relaxed">
                 Gain practical digital skills, build real-world experience, and position yourself to earn and stand out in today’s digital world.
-              </motion.p>
+              </p>
 
-              <motion.div 
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.8, duration: 0.5 }}
-                className="flex flex-wrap items-center gap-8"
-              >
+              <div className="flex flex-wrap items-center gap-8 animate-fade-in">
                 <Link href="#pricing" className="duo-btn duo-btn-lg duo-btn-primary">
                   Secure Your Spot
                   <ArrowRight className="w-5 h-5 ml-3" />
                 </Link>
-</motion.div>
-            </motion.div>
+              </div>
+            </div>
 
             <div className="relative h-[500px] lg:h-[600px] flex items-center justify-center">
               <div className="absolute inset-0 bg-gradient-to-tr from-brand-500/10 to-transparent rounded-[3rem] rotate-3 scale-105 blur-lg"></div>
               <div className="surface-panel rounded-[2.5rem] p-2 relative z-10 w-full h-full min-h-[500px]">
                 <div className="rounded-[2rem] overflow-hidden relative bg-slate-900/30 border border-slate-800 w-full h-full flex items-center justify-center">
                   <div className="absolute inset-0">
-                    <Antigravity
-                      count={300}
-                      magnetRadius={6}
-                      ringRadius={7}
-                      color="#3b82f6"
-                      autoAnimate={true}
-                    />
+                    {heavyVisuals ? (
+                      <Antigravity
+                        count={180}
+                        magnetRadius={6}
+                        ringRadius={7}
+                        color="#3b82f6"
+                        autoAnimate={true}
+                      />
+                    ) : (
+                      <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(59,130,246,0.18),transparent_60%)]" />
+                    )}
                   </div>
 
-                  <motion.div 
-                    className="absolute top-8 -left-8 surface-panel px-6 py-4 rounded-2xl flex items-center gap-4 border-accent-400/20 shadow-lg"
-                    animate={{ y: [0, -12, 0] }}
-                    transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
+                  <div
+                    className="absolute top-8 -left-8 surface-panel px-6 py-4 rounded-2xl flex items-center gap-4 border-accent-400/20 shadow-lg animate-float"
                   >
                     <div className="w-12 h-12 rounded-xl bg-brand-500/10 flex items-center justify-center text-brand-600">
                       <Code2 className="w-6 h-6" />
@@ -156,12 +143,11 @@ export default function Home() {
                       <div className="text-sm text-slate-500 font-medium">Weekly Challenge</div>
                       <div className="font-bold text-white">Frontend Architecture</div>
                     </div>
-                  </motion.div>
+                  </div>
 
-                  <motion.div 
-                    className="absolute bottom-12 -right-6 surface-panel px-6 py-4 rounded-2xl flex items-center gap-4 border-brand-500/20 shadow-lg"
-                    animate={{ y: [0, 12, 0] }}
-                    transition={{ duration: 5, repeat: Infinity, ease: "easeInOut", delay: 1 }}
+                  <div
+                    className="absolute bottom-12 -right-6 surface-panel px-6 py-4 rounded-2xl flex items-center gap-4 border-brand-500/20 shadow-lg animate-float"
+                    style={{ animationDelay: '1s' }}
                   >
                     <div className="w-12 h-12 rounded-xl bg-accent-500/10 flex items-center justify-center text-accent-600">
                       <CheckCircle className="w-6 h-6" />
@@ -170,7 +156,7 @@ export default function Home() {
                       <div className="text-sm text-slate-500 font-medium">Task Completed</div>
                       <div className="font-bold text-white">UI/UX Wireframing</div>
                     </div>
-                  </motion.div>
+                  </div>
                 </div>
               </div>
             </div>

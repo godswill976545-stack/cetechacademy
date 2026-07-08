@@ -1,6 +1,6 @@
 'use client';
 
-import React, { forwardRef, useMemo, useRef, useEffect, useCallback } from 'react';
+import React, { forwardRef, useMemo, useRef, useEffect, useState, useCallback } from 'react';
 import './VariableProximity.css';
 
 interface VariableProximityProps {
@@ -31,6 +31,18 @@ const VariableProximity = forwardRef<HTMLSpanElement, VariableProximityProps>((p
     disabled = false,
     ...restProps
   } = props;
+
+  // The per-letter proximity effect only makes sense with a fine pointer and
+  // when motion is allowed. Start inactive (plain text) so SSR + touch devices
+  // render a single clean text node (better LCP, no wasted rAF/mousemove loop),
+  // and upgrade to the interactive split only on capable desktops after mount.
+  const [interactive, setInteractive] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const finePointer = window.matchMedia('(pointer: fine)').matches;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (finePointer && !reduceMotion && !disabled) setInteractive(true);
+  }, [disabled]);
 
   const letterRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const letterPositions = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -78,17 +90,18 @@ const VariableProximity = forwardRef<HTMLSpanElement, VariableProximityProps>((p
   }, [containerRef]);
 
   useEffect(() => {
+    if (!interactive) return;
     const timer = setTimeout(updatePositions, 100);
     window.addEventListener('resize', updatePositions);
-    
+
     return () => {
       clearTimeout(timer);
       window.removeEventListener('resize', updatePositions);
     };
-  }, [updatePositions]);
+  }, [updatePositions, interactive]);
 
   useEffect(() => {
-    if (disabled) {
+    if (!interactive || disabled) {
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
         animationFrameRef.current = null;
@@ -180,7 +193,23 @@ const VariableProximity = forwardRef<HTMLSpanElement, VariableProximityProps>((p
         cancelAnimationFrame(animationFrameRef.current);
       }
     };
-  }, [containerRef, radius, falloff, disabled, parsedSettings, fromFontVariationSettings]);
+  }, [containerRef, radius, falloff, disabled, interactive, parsedSettings, fromFontVariationSettings]);
+
+  // Plain-text fallback: SSR, touch devices, and reduced-motion users get a
+  // single text node with no listeners or animation loop.
+  if (!interactive) {
+    return (
+      <span
+        ref={ref}
+        className={`${className} variable-proximity`}
+        onClick={onClick}
+        style={style}
+        {...restProps}
+      >
+        {label}
+      </span>
+    );
+  }
 
   const words = label.split(' ');
   let globalLetterIndex = 0;
