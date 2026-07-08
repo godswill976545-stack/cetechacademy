@@ -183,6 +183,8 @@ export default function Aurora(props: AuroraProps) {
     let animateId = 0;
     const update = (t: number) => {
       animateId = requestAnimationFrame(update);
+      // Skip GPU work while the tab is backgrounded — the shader isn't visible.
+      if (document.hidden) return;
       const { time = t * 0.01, speed = 0.45 } = propsRef.current;
       program.uniforms.uTime.value = time * speed * 0.1;
       program.uniforms.uAmplitude.value = propsRef.current.amplitude ?? 1.0;

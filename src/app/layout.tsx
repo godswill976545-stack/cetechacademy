@@ -23,6 +23,9 @@ const robotoFlex = Roboto_Flex({
   variable: '--font-roboto-flex',
   display: 'swap',
   axes: ['opsz', 'wght'] as any,
+  // Only used by the desktop-only VariableProximity hover effect, so don't
+  // preload this large variable font on the critical path (esp. on mobile).
+  preload: false,
 });
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://cetechacademy.com';

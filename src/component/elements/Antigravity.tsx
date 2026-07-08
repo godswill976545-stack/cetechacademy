@@ -209,7 +209,10 @@ const Antigravity: React.FC<AntigravityInnerProps> = props => {
         antialias: false,
         stencil: false,
         depth: true,
-        preserveDrawingBuffer: true,
+        // preserveDrawingBuffer forces the GPU to keep the backbuffer every
+        // frame (no swap optimization) — a significant perf hit. This canvas is
+        // never read back (no screenshots), so it can stay false.
+        preserveDrawingBuffer: false,
         failIfMajorPerformanceCaveat: false,
         precision: 'mediump'
       }}

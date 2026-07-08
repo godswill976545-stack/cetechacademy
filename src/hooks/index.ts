@@ -4,3 +4,4 @@ export * from './useCourse';
 export * from './useProgress';
 export * from './useSubmitQuiz';
 export * from './useContact';
+export * from './useHeavyVisualsEnabled';
