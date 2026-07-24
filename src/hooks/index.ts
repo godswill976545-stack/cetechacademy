@@ -5,3 +5,8 @@ export * from './useProgress';
 export * from './useSubmitQuiz';
 export * from './useContact';
 export * from './useHeavyVisualsEnabled';
+export * from './useStudentProfile';
+export * from './useStudentInvoices';
+export * from './useStudentCurriculum';
+export * from './useQuizQuestions';
+export * from './useLessonContent';

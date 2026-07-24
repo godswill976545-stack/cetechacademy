@@ -4,3 +4,7 @@ export { default as AuthPage } from "./AuthPage";
 export { default as VerifyPage } from "./VerifyPage";
 export { default as PortalPage } from "./PortalPage";
 export { default as PaymentPage } from "./PaymentPage";
+export { default as StudentProfilePage } from "./StudentProfilePage";
+export { default as BillingPage } from "./BillingPage";
+export { default as LessonViewer } from "./LessonViewer";
+export { default as ApplicationStatusPage } from "./ApplicationStatusPage";

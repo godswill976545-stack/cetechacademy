@@ -7,6 +7,9 @@ export interface AuthedUser {
   email: string;
   payment_status: string;
   is_verified: boolean;
+  role: string;
+  student_code: string | null;
+  full_name: string;
 }
 
 export interface AuthContext {
@@ -32,7 +35,7 @@ export async function requireUser(): Promise<AuthContext | AuthFailure> {
   const admin = createAdminClient();
   const { data: user, error } = await admin
     .from('users')
-    .select('id, email, payment_status, is_verified')
+    .select('id, email, payment_status, is_verified, role, student_code, full_name')
     .eq('clerk_id', userId)
     .single();
 

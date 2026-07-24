@@ -25,7 +25,10 @@
  - OTP and contact emails are sent via Resend integration in API routes
  
  ## Deployment 
- - Any push to the `master` branch automatically triggers a full production build and deployment pipeline on Vercel; verify all code changes pass local testing before merging to `master` to avoid deployment failures
+ - Any push to the `master` branch automatically triggers a full production build and deployment pipeline on Vercel; verify all code changes pass local testing before merging to `master` to avoid deployment failures 
+
+ ## Architecture Decisions 
+ - **Admin dashboard is in a separate repository.** This repo contains only the public marketing site and the student/staff portal. Do not add admin console views here. See `docs/adr/0001-admin-dashboard-separate-repo.md` for the rationale and repo split.
 
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence

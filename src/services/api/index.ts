@@ -8,4 +8,6 @@ export * from './course';
 export * from './course/course.types';
 export * from './progress';
 export * from './progress/progress.types';
+export * from './student';
+export * from './student/student.types';
 export * from './utils/utils.types';
