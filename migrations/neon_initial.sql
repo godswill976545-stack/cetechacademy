@@ -284,7 +284,7 @@ CREATE TABLE IF NOT EXISTS public.ledger_entries (
   invoice_id UUID REFERENCES public.invoices(id) ON DELETE CASCADE,
   student_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
   amount NUMERIC NOT NULL DEFAULT 0,
-  currency TEXT NOT NULL DEFAULT 'NGR',
+  currency TEXT NOT NULL DEFAULT 'NGN',
   type TEXT NOT NULL DEFAULT 'TUITION',
   provider TEXT,
   provider_reference TEXT,
