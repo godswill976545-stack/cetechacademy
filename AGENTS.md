@@ -3,7 +3,7 @@
  ## Tech Stack 
  - **Frontend:** Next.js 15 (App Router) with TypeScript (utilizing `.tsx` and Tailwind CSS v4)
  - **Backend:** Next.js API Routes
- - **Database & Auth:** Supabase
+  - **Database:** Neon (PostgreSQL)
  - **Email Service:** Resend
  - **Hosting:** Vercel 
  
@@ -11,14 +11,16 @@
  - **Main Branch:** The official production branch is permanently set to `master`; all production-ready code must be merged to this branch only 
  - **Styling:** Implement all UI styling using Tailwind CSS v4. The primary CSS entry point is `src/styles/globals.css`.
  - **Architecture:** Everything lives under `src/`. Routes/API in `src/app/` (App Router); UI in `src/component/{elements,blocks,pages}`; shared layouts in `src/layout`; client data layer in `src/services` (axios + `services/api/*`), `src/hooks` (TanStack Query), `src/store` (Zustand), `src/utils` (yup schemas in `validationSchema.ts`); server-only helpers in `src/lib/server` and `src/providers` for the React Query/top-loader provider.
- - **Auth:** Authentication is **Clerk-only** (the new `@clerk/react` signals/future API — `signUp.password()`, `signUp.verifications.sendEmailCode()/verifyEmailCode()`, `signIn.password()`, `finalize({ navigate })`). There is NO custom OTP flow. The Clerk webhook (`/api/clerk-webhook`) provisions the Supabase `users` row on `user.created`.
- - **Data access:** Because the browser has no Supabase session under Clerk, `auth.uid()` is always NULL and RLS denies anon by default (see migration `007_clerk_rls_lockdown.sql`). ALL privileged reads/writes go through `src/app/api/*` route handlers using the service-role admin client (`@/lib/supabase/admin`) after resolving the Clerk user via `@/lib/server/auth` (`requireUser` / `requirePaidUser`). Do NOT query protected tables from client components.
- - **Environment Variables:** Retrieve all local secrets and configuration values exclusively from the `.env.local` file; never hardcode API keys, credentials, or sensitive environment values directly in source code. Set `NEXT_PUBLIC_SITE_URL` for correct SEO metadata/sitemap URLs.
+  - **Auth:** Authentication is **Clerk-only** (the new `@clerk/react` signals/future API — `signUp.password()`, `signUp.verifications.sendEmailCode()/verifyEmailCode()`, `signIn.password()`, `finalize({ navigate })`). There is NO custom OTP flow. The Clerk webhook (`/api/clerk-webhook`) provisions the Neon `users` row on `user.created`.
+  - **Data access:** ALL privileged reads/writes go through `src/app/api/*` route handlers using a Neon connection pool (`@/lib/neon/server`) after resolving the Clerk user via `@/lib/server/auth` (`requireUser` / `requirePaidUser`). Do NOT query protected tables from client components — use the axios API service layer (`src/services/api/*`).
+  - **Environment Variables:** Retrieve all local secrets and configuration values exclusively from the `.env.local` file; never hardcode API keys, credentials, or sensitive environment values directly in source code. Required env vars: `DATABASE_URL` (Neon connection string), `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SECRET`, `RESEND_API_KEY`, `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`. Set `NEXT_PUBLIC_SITE_URL` for correct SEO metadata/sitemap URLs.
  
- ## Supabase Structure 
- - `supabase/migrations/` — Database schema and RLS policies
- - `src/lib/supabase/` — Supabase client configurations
- - `app/api/` — Backend API endpoints
+  ## Database Structure
+  - `migrations/neon_initial.sql` — Consolidated Neon-compatible schema (run in Neon SQL Editor)
+  - `supabase/migrations/` — Legacy Supabase migration history (reference only)
+  - `src/lib/neon/server.ts` — Neon connection pool (server-side only)
+  - `src/app/api/` — Backend API endpoints (all DB access via Neon pool)
+  - `src/lib/server/auth.ts` — Clerk user resolution + Neon query helpers
  
  ## Resend Configuration
  - Set `RESEND_API_KEY` in environment variables
