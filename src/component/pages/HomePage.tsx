@@ -108,7 +108,7 @@ export default function Home() {
               </p>
 
               <div className="flex flex-wrap items-center gap-8 animate-fade-in">
-                <Link href="#pricing" className="duo-btn duo-btn-lg duo-btn-primary">
+                <Link href="/signup" className="duo-btn duo-btn-lg duo-btn-primary">
                   Secure Your Spot
                   <ArrowRight className="w-5 h-5 ml-3" />
                 </Link>
@@ -298,7 +298,7 @@ export default function Home() {
                     <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/10 text-brand-600 text-[10px] font-bold uppercase tracking-widest mb-6">Phase {p.phase}</div>
                     <h4 className="text-2xl font-bold text-white mb-4">{p.title}</h4>
                     <p className="text-slate-500 text-sm leading-relaxed mb-8">{p.desc}</p>
-                    <Link href="/login" className="duo-btn duo-btn-sm duo-btn-primary w-full">{p.btn}</Link>
+                    <Link href="/signup" className="duo-btn duo-btn-sm duo-btn-primary w-full">{p.btn}</Link>
                   </article>
                 </SectionReveal>
               ))}
@@ -325,6 +325,14 @@ export default function Home() {
                   amber: 'oklch(0.65 0.2 85)',
                   indigo: 'oklch(0.5 0.2 265)',
                 };
+                const disciplineTracks: Record<string, string> = {
+                  'UI/UX Design': 'uiux',
+                  'Web Engineering': 'webeng',
+                  'Brand Identity': 'graphic',
+                  'Growth Marketing': 'growth',
+                  'Data Science': 'datascience',
+                  'AI & Automation': 'ai',
+                };
                 const disciplines = [
                   { icon: Layout, title: 'UI/UX Design', desc: 'Map immersive digital interfaces. Master Figma, user research, and interactive prototyping.', color: 'brand' },
                   { icon: Terminal, title: 'Web Engineering', desc: 'Build the architecture of the web. From semantic HTML/CSS to advanced React.', color: 'sky' },
@@ -335,6 +343,7 @@ export default function Home() {
                 ];
                 return disciplines.map((c, i) => {
                   const accent = accentColors[c.color] || 'oklch(0.55 0.22 255)';
+                  const trackSlug = disciplineTracks[c.title];
                   return (
                 <SectionReveal key={i} stagger={i % 3}>
                   <article className="surface-panel interactive-card rounded-3xl group cursor-pointer overflow-hidden h-full"
@@ -347,10 +356,10 @@ export default function Home() {
                       </div>
                       <h4 className="text-2xl font-bold mb-3 text-white">{c.title}</h4>
                       <p className="text-slate-400 text-sm leading-relaxed mb-6">{c.desc}</p>
-                      <span className="inline-flex items-center text-sm font-bold group-hover:translate-x-2 transition-transform duration-300"
+                      <Link href={`/signup?track=${trackSlug}`} className="inline-flex items-center text-sm font-bold group-hover:translate-x-2 transition-transform duration-300"
                         style={{ color: accent }}>
                         Explore Curriculum <ArrowRight className="w-4 h-4 ml-2" />
-                      </span>
+                      </Link>
                     </div>
                   </article>
                 </SectionReveal>
@@ -409,7 +418,7 @@ export default function Home() {
                     </div>
                     <h4 className="text-3xl font-bold mb-4">Start Your Journey</h4>
                     <p className="text-brand-100/70 mb-10 text-lg">No experience needed. Just your willingness to learn and grow.</p>
-                    <Link href="/login" className="duo-btn duo-btn-accent">Secure Your Spot</Link>
+                    <Link href="/signup" className="duo-btn duo-btn-accent">Secure Your Spot</Link>
                   </div>
                 </div>
               </SectionReveal>
@@ -439,12 +448,12 @@ export default function Home() {
             {showCourses && (
               <div className="mt-16 animate-slide-up grid md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {[
-                  { icon: Megaphone, title: 'Digital Marketing', price: '₦130,000', desc: 'Master SEO, content strategy, and social media ecosystems.' },
-                  { icon: Layout, title: 'UI/UX Design', price: '₦150,000', desc: 'Advanced Figma mastery and human-centric design systems.' },
-                  { icon: Code2, title: 'Software Engineering', price: '₦200k - 250k', desc: 'Fullstack development with React, Node.js, and modern APIs.', featured: true },
-                  { icon: Bot, title: 'AI Automation', price: '₦180,000', desc: 'Leveraging LLMs and workflow automation for productivity.' },
-                  { icon: Database, title: 'Data Analyst', price: '₦200,000', desc: 'Python, SQL, and data visualization for business intelligence.' },
-                  { icon: Palette, title: 'Graphic Design', price: '₦120,000', desc: 'Visual communication, branding, and typography mastery.' }
+                  { icon: Megaphone, title: 'Digital Marketing', price: '₦130,000', desc: 'Master SEO, content strategy, and social media ecosystems.', track: 'growth' },
+                  { icon: Layout, title: 'UI/UX Design', price: '₦150,000', desc: 'Advanced Figma mastery and human-centric design systems.', track: 'uiux' },
+                  { icon: Code2, title: 'Software Engineering', price: '₦200k - 250k', desc: 'Fullstack development with React, Node.js, and modern APIs.', featured: true, track: 'webeng' },
+                  { icon: Bot, title: 'AI Automation', price: '₦180,000', desc: 'Leveraging LLMs and workflow automation for productivity.', track: 'ai' },
+                  { icon: Database, title: 'Data Analyst', price: '₦200,000', desc: 'Python, SQL, and data visualization for business intelligence.', track: 'datascience' },
+                  { icon: Palette, title: 'Graphic Design', price: '₦120,000', desc: 'Visual communication, branding, and typography mastery.', track: 'graphic' }
                 ].map((c, i) => (
                   <article key={i} className={`surface-panel p-8 rounded-3xl border-slate-800 transition-all group ${c.featured ? 'border-brand-500/20 ring-1 ring-brand-500/10' : 'hover:border-brand-500/30'}`}>
                     <div className="flex justify-between items-start mb-6">
@@ -458,7 +467,7 @@ export default function Home() {
                     </div>
                     <h4 className="text-xl font-bold text-white mb-2">{c.title}</h4>
                     <p className="text-slate-500 text-sm leading-relaxed mb-6">{c.desc}</p>
-                    <Link href="/login" className="duo-btn duo-btn-sm duo-btn-primary group-hover:translate-x-1 transition-transform">
+                    <Link href={`/signup?track=${c.track}`} className="duo-btn duo-btn-sm duo-btn-primary group-hover:translate-x-1 transition-transform">
                       Enroll Now <ArrowRight className="w-4 h-4 ml-2" />
                     </Link>
                   </article>
@@ -478,7 +487,7 @@ export default function Home() {
                     <div className="text-center md:text-right">
                       <div className="text-[10px] font-bold text-brand-400 uppercase tracking-widest mb-1">Tuition</div>
                       <div className="text-4xl font-bold mb-6">₦100,000</div>
-                      <Link href="/login" className="duo-btn duo-btn-accent">Join the Cohort</Link>
+                      <Link href="/signup" className="duo-btn duo-btn-accent">Join the Cohort</Link>
                     </div>
                   </div>
                 </div>

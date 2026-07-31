@@ -3,7 +3,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ShieldCheck, ArrowLeft } from 'lucide-react';
+import { ShieldCheck, ArrowLeft, CheckCircle } from 'lucide-react';
 import { useSignUp } from '@clerk/nextjs';
 import Aurora from '@/component/elements/Aurora';
 
@@ -22,6 +22,7 @@ export default function VerifyPage() {
   const [resending, setResending] = useState(false);
   const [cooldown, setCooldown] = useState(RESEND_COOLDOWN);
   const [feedback, setFeedback] = useState({ message: '', type: '' });
+  const [showSuccess, setShowSuccess] = useState(false);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const router = useRouter();
 
@@ -84,7 +85,9 @@ export default function VerifyPage() {
       }
 
       if (signUp.status === 'complete') {
-        await signUp.finalize({ navigate: () => router.push('/portal') });
+        // Acknowledge registration: show success modal instead of redirecting to portal.
+        // The clerk-webhook handles creating the Supabase user and sending the welcome email.
+        setShowSuccess(true);
         return;
       }
       setFeedback({ message: 'Could not verify. Please try again.', type: 'error' });
@@ -93,7 +96,7 @@ export default function VerifyPage() {
     } finally {
       setLoading(false);
     }
-  }, [code, loading, signUp, router]);
+  }, [code, loading, signUp]);
 
   // Auto-submit once all 6 digits are entered.
   useEffect(() => {
@@ -117,6 +120,47 @@ export default function VerifyPage() {
     }
   };
 
+  const handleDone = () => {
+    router.push('/');
+  };
+
+  if (showSuccess) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-brand-950 relative overflow-hidden">
+        <div className="fixed inset-0 pointer-events-none z-0 opacity-70">
+          <Aurora colorStops={['#020617', '#007bff', '#00d2ff']} amplitude={1.0} blend={0.5} />
+        </div>
+
+        <div className="relative z-10 max-w-md w-full text-center animate-slide-up">
+          <div className="w-20 h-20 rounded-full bg-emerald-500/10 flex items-center justify-center mx-auto mb-6 text-emerald-400 border border-emerald-500/20">
+            <CheckCircle className="w-10 h-10" />
+          </div>
+          <h1 className="text-3xl font-bold text-white mb-4">Registration Successful!</h1>
+          <p className="text-slate-400 mb-2">
+            Thanks for joining CeTech Academy. Your account has been created and a confirmation email has been sent to your inbox.
+          </p>
+          <p className="text-slate-400 mb-8">
+            You will receive an email shortly with details about the next steps — including the assessment you'll need to complete before proceeding.
+          </p>
+          <button
+            onClick={handleDone}
+            className="duo-btn duo-btn-primary w-full py-4 text-base"
+          >
+            Done
+          </button>
+          <div className="mt-6">
+            <button
+              onClick={() => window.location.reload()}
+              className="text-slate-500 text-sm hover:text-slate-300 transition-colors"
+            >
+              Back to Homepage
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex items-center justify-center p-6 bg-brand-950 relative overflow-hidden">
       <div className="fixed inset-0 pointer-events-none z-0 opacity-70">
@@ -129,7 +173,7 @@ export default function VerifyPage() {
             <ShieldCheck className="w-10 h-10" />
           </div>
           <h1 className="text-4xl font-bold text-white mb-4 font-heading">Verify Your Account</h1>
-          <p className="text-slate-400">We&apos;ve sent a 6-digit verification code to your email. Enter it below to gain access.</p>
+          <p className="text-slate-400">We've sent a 6-digit verification code to your email. Enter it below to gain access.</p>
         </div>
 
         <div className="glass-panel p-8 rounded-[2.5rem] border-brand-500/20 shadow-2xl animate-slide-up" style={{ animationDelay: '0.2s' }}>

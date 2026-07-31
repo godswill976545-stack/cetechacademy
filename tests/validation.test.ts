@@ -15,17 +15,29 @@ describe('loginSchema', () => {
 });
 
 describe('signupSchema', () => {
-  it('enforces a strong password', async () => {
-    await expect(
-      signupSchema.validate({ fullName: 'John Doe', email: 'a@b.com', password: 'weak' })
-    ).rejects.toThrow();
-    await expect(
-      signupSchema.validate({ fullName: 'John Doe', email: 'a@b.com', password: 'Strong1pass' })
-    ).resolves.toBeTruthy();
-  });
   it('requires first and last name', async () => {
     await expect(
-      signupSchema.validate({ fullName: 'John', email: 'a@b.com', password: 'Strong1pass' })
+      signupSchema.validate({ firstName: 'John', lastName: '', email: 'a@b.com', track: 'uiux' })
+    ).rejects.toThrow();
+  });
+  it('accepts valid signup input', async () => {
+    await expect(
+      signupSchema.validate({ firstName: 'John', lastName: 'Doe', email: 'a@b.com', track: 'uiux', age: 18 })
+    ).resolves.toBeTruthy();
+  });
+  it('rejects an invalid track', async () => {
+    await expect(
+      signupSchema.validate({ firstName: 'John', lastName: 'Doe', email: 'a@b.com', track: 'invalid' })
+    ).rejects.toThrow();
+  });
+  it('age is optional', async () => {
+    await expect(
+      signupSchema.validate({ firstName: 'John', lastName: 'Doe', email: 'a@b.com', track: 'webeng' })
+    ).resolves.toBeTruthy();
+  });
+  it('rejects age below 13', async () => {
+    await expect(
+      signupSchema.validate({ firstName: 'John', lastName: 'Doe', email: 'a@b.com', track: 'webeng', age: 10 })
     ).rejects.toThrow();
   });
 });
