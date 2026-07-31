@@ -19,11 +19,6 @@ export interface QuizInfo {
   questions: QuizQuestion[];
 }
 
-/**
- * F6.3 — Per-lesson quiz: fetch questions WITHOUT correct answers.
- * F6.5 — Question types: MCQ (single/multi), true/false.
- * Correct answers are NEVER sent to the client (PRD §7 correctness rule).
- */
 export async function GET(req: Request) {
   try {
     const ctx = await requirePaidUser();
@@ -38,24 +33,32 @@ export async function GET(req: Request) {
     }
 
     // Find quiz for this lesson
-    const { data: quiz, error: quizError } = await admin
-      .from('quizzes')
-      .select('id, title, passing_score, time_limit_minutes')
-      .eq('lesson_id', lessonId)
-      .single();
+    const quizResult = await admin.query(
+      `SELECT id, title, passing_score, time_limit_minutes
+       FROM quizzes
+       WHERE lesson_id = $1
+       LIMIT 1`,
+      [lessonId]
+    );
 
-    if (quizError || !quiz) {
+    if (quizResult.rows.length === 0) {
       return fail('No quiz found for this lesson', 404);
     }
 
-    // Fetch questions WITHOUT correct answers (question_answers is service-role only)
-    const { data: questions, error: qError } = await admin
-      .from('questions')
-      .select('id, question_text, question_type, options, order_index')
-      .eq('quiz_id', quiz.id)
-      .order('order_index', { ascending: true });
+    const quiz = quizResult.rows[0];
 
-    if (qError || !questions || questions.length === 0) {
+    // Fetch questions WITHOUT correct answers (question_answers is service-role only)
+    const questionsResult = await admin.query(
+      `SELECT id, question_text, question_type, options, order_index
+       FROM questions
+       WHERE quiz_id = $1
+       ORDER BY order_index ASC`,
+      [quiz.id]
+    );
+
+    const questions = questionsResult.rows || [];
+
+    if (questions.length === 0) {
       return fail('Quiz has no questions', 400);
     }
 
@@ -71,7 +74,7 @@ export async function GET(req: Request) {
         id: q.id,
         text: q.question_text,
         type: q.question_type || 'mcq',
-        options: (q.options as string[]) || [],
+        options: q.options || [],
         orderIndex: q.order_index,
       })),
     };

@@ -17,28 +17,23 @@ export async function GET() {
     if (isAuthFailure(ctx)) return fail(ctx.error, ctx.status);
     const { admin, user } = ctx;
 
-    const { data, error } = await admin
-      .from('invoices')
-      .select(`
-        id, amount, currency, due_date, status, paid_at,
-        cohorts ( name )
-      `)
-      .eq('student_id', user.id)
-      .order('created_at', { ascending: false });
+    const { rows } = await admin.query(
+      `SELECT i.id, i.amount, i.currency, i.due_date, i.status, i.paid_at, c.name AS cohort_name
+       FROM invoices i
+       LEFT JOIN cohorts c ON c.id = i.cohort_id
+       WHERE i.student_id = $1
+       ORDER BY i.created_at DESC`,
+      [user.id]
+    );
 
-    if (error) {
-      console.error('Invoices fetch error:', error);
-      return fail('Failed to load invoices', 500);
-    }
-
-    const invoices: InvoiceItem[] = (data || []).map((inv) => ({
+    const invoices: InvoiceItem[] = rows.map((inv) => ({
       id: inv.id,
       amount: inv.amount,
       currency: inv.currency ?? 'NGN',
       dueDate: inv.due_date ?? null,
       status: inv.status,
       paidAt: inv.paid_at ?? null,
-      cohortName: (inv.cohorts as { name?: string } | null)?.name ?? null,
+      cohortName: inv.cohort_name ?? null,
     }));
 
     return ok(invoices);

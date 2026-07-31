@@ -1,6 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
-import { createAdminClient } from '@/lib/supabase/admin';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { getPool } from '@/lib/neon/server';
+import type { Pool } from 'pg';
 
 export interface AuthedUser {
   id: string;
@@ -13,7 +13,7 @@ export interface AuthedUser {
 }
 
 export interface AuthContext {
-  admin: SupabaseClient;
+  admin: Pool;
   user: AuthedUser;
   clerkId: string;
 }
@@ -27,20 +27,23 @@ export function isAuthFailure(v: AuthContext | AuthFailure): v is AuthFailure {
   return (v as AuthFailure).error !== undefined;
 }
 
-/** Resolve the current Clerk session to our Supabase user record (service-role). */
+/** Resolve the current Clerk session to our user record (service-level access via Neon). */
 export async function requireUser(): Promise<AuthContext | AuthFailure> {
   const { userId } = await auth();
   if (!userId) return { error: 'Unauthorized', status: 401 };
 
-  const admin = createAdminClient();
-  const { data: user, error } = await admin
-    .from('users')
-    .select('id, email, payment_status, is_verified, role, student_code, full_name')
-    .eq('clerk_id', userId)
-    .single();
+  const pool = getPool();
+  const { rows } = await pool.query(
+    `SELECT id, email, payment_status, is_verified, role, student_code, full_name
+     FROM users
+     WHERE clerk_id = $1`,
+    [userId]
+  );
 
-  if (error || !user) return { error: 'User not found', status: 404 };
-  return { admin, user: user as AuthedUser, clerkId: userId };
+  if (rows.length === 0) return { error: 'User not found', status: 404 };
+
+  const user = rows[0] as AuthedUser;
+  return { admin: pool, user, clerkId: userId };
 }
 
 /** Same as requireUser, but also enforces an active paid enrollment. */

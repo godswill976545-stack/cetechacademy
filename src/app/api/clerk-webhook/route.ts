@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { getPool } from '@/lib/neon/server';
 import { NextResponse } from 'next/server';
 import { Webhook } from 'svix';
 
@@ -78,7 +78,6 @@ export async function POST(req: Request) {
       'svix-signature': req.headers.get('svix-signature') || '',
     };
 
-    // Verify webhook signature - require secret to be set
     if (!webhookSecret) {
       console.error('CLERK_WEBHOOK_SECRET is not configured');
       return NextResponse.json({ error: 'Webhook secret not configured' }, { status: 500 });
@@ -108,92 +107,77 @@ export async function POST(req: Request) {
       const declaredTrack = meta.track || null;
       const age = meta.age || null;
 
-      const supabaseAdmin = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.SUPABASE_SERVICE_ROLE_KEY!,
-        { auth: { persistSession: false } }
-      );
+      const pool = getPool();
 
       // Check if user already exists
-      const { data: existing } = await supabaseAdmin
-        .from('users')
-        .select('id')
-        .eq('clerk_id', id)
-        .single();
+      const existingResult = await pool.query(
+        'SELECT id FROM users WHERE clerk_id = $1',
+        [id]
+      );
 
-      if (!existing) {
-        // Insert new user with a generated UUID
-        const userUuid = crypto.randomUUID();
+      if (existingResult.rows.length > 0) {
+        return NextResponse.json({ received: true });
+      }
 
-        // Resolve track_id if a track slug was provided
-        let trackId: string | null = null;
-        if (declaredTrack) {
-          const { data: track } = await supabaseAdmin
-            .from('tracks')
-            .select('id')
-            .eq('slug', declaredTrack)
-            .maybeSingle();
-          trackId = track?.id ?? null;
-        }
+      // Insert new user with a generated UUID
+      const userUuid = crypto.randomUUID();
 
-        const { error: insertError } = await supabaseAdmin.from('users').insert({
-          id: userUuid,
-          clerk_id: id,
-          email,
-          full_name: fullName,
-          is_verified: false,
-          payment_status: 'unpaid',
-          declared_track: declaredTrack,
-          age,
+      // Resolve track_id if a track slug was provided
+      let trackId: string | null = null;
+      if (declaredTrack) {
+        const trackResult = await pool.query(
+          'SELECT id FROM tracks WHERE slug = $1',
+          [declaredTrack]
+        );
+        trackId = trackResult.rows[0]?.id ?? null;
+      }
+
+      await pool.query(
+        `INSERT INTO users (id, clerk_id, email, full_name, is_verified, payment_status, declared_track, age)
+         VALUES ($1, $2, $3, $4, false, 'unpaid', $5, $6)`,
+        [userUuid, id, email, fullName, declaredTrack, age]
+      );
+
+      // Create an application record (status = APPLIED)
+      if (trackId) {
+        await pool.query(
+          `INSERT INTO applications (user_id, track_id, status)
+           VALUES ($1, $2, 'APPLIED')`,
+          [userUuid, trackId]
+        );
+      } else {
+        await pool.query(
+          `INSERT INTO applications (user_id, status)
+           VALUES ($1, 'APPLIED')`,
+          [userUuid]
+        );
+      }
+
+      // Send welcome email mentioning the assessment
+      const resendKey = process.env.RESEND_API_KEY;
+      if (resendKey) {
+        const trackLabel = (declaredTrack && TRACK_LABELS[declaredTrack]) || 'your chosen track';
+        await sendWelcomeEmail(resendKey, email, first_name || 'there', trackLabel).catch((e) => {
+          console.error('Failed to send welcome email:', e);
         });
+      }
 
-        if (insertError) {
-          console.error('Error inserting user:', insertError);
-          return NextResponse.json({ error: 'Failed to persist user' }, { status: 500 });
-        }
-
-        // Create an application record (status = APPLIED)
-        const applicationPayload: Record<string, unknown> = {
-          user_id: userUuid,
-        };
-        if (trackId) applicationPayload.track_id = trackId;
-        if (declaredTrack) applicationPayload.declared_level = null;
-
-        const { error: appError } = await supabaseAdmin
-          .from('applications')
-          .insert(applicationPayload);
-
-        if (appError) {
-          console.error('Error creating application:', appError);
-          // Non-fatal — user is created, just log the error.
-        }
-
-        // Send welcome email mentioning the assessment
-        const resendKey = process.env.RESEND_API_KEY;
-        if (resendKey) {
-          const trackLabel = (declaredTrack && TRACK_LABELS[declaredTrack]) || 'your chosen track';
-          await sendWelcomeEmail(resendKey, email, first_name || 'there', trackLabel).catch((e) => {
-            console.error('Failed to send welcome email:', e);
-          });
-        }
-
-        // Track signup in PostHog
-        try {
-          const { PostHog } = await import('posthog-node');
-          const posthog = new PostHog(process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN!, {
-            host: process.env.NEXT_PUBLIC_POSTHOG_HOST,
-            flushAt: 1,
-            flushInterval: 0,
-          });
-          posthog.capture({
-            distinctId: id,
-            event: 'user_signed_up',
-            properties: { email, method: 'clerk', track: declaredTrack, age },
-          });
-          await posthog.shutdown();
-        } catch (e) {
-          console.error('PostHog tracking error:', e);
-        }
+      // Track signup in PostHog
+      try {
+        const { PostHog } = await import('posthog-node');
+        const posthog = new PostHog(process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN!, {
+          host: process.env.NEXT_PUBLIC_POSTHOG_HOST,
+          flushAt: 1,
+          flushInterval: 0,
+        });
+        posthog.capture({
+          distinctId: id,
+          event: 'user_signed_up',
+          properties: { email, method: 'clerk', track: declaredTrack, age },
+        });
+        await posthog.shutdown();
+      } catch (e) {
+        console.error('PostHog tracking error:', e);
       }
     }
 

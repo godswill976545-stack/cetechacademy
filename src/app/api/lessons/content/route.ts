@@ -17,11 +17,6 @@ export interface LessonContent {
   hasQuiz: boolean;
 }
 
-/**
- * F6.1 — Content type: rich notes (stored as structured JSON/markdown).
- * F6.2 — Sequential locking enforced server-side.
- * F6.8 — Media served via short-lived signed URLs.
- */
 export async function GET(req: Request) {
   try {
     const ctx = await requirePaidUser();
@@ -37,7 +32,7 @@ export async function GET(req: Request) {
 
     // F9.5 — Rate-limit rapid sequential lesson access (scraping detection)
     const rateLimitKey = `lesson:${user.id}`;
-    const rateLimit = checkRateLimit(rateLimitKey, 30, 60_000); // 30 requests per minute
+    const rateLimit = checkRateLimit(rateLimitKey, 30, 60_000);
     if (!rateLimit.allowed) {
       console.warn(`Rate limit exceeded for user ${user.id}`);
       return fail('Too many requests. Please slow down.', 429);
@@ -49,71 +44,71 @@ export async function GET(req: Request) {
     }
 
     // Fetch lesson content
-    const { data: lesson, error: lessonError } = await admin
-      .from('lessons')
-      .select('id, title, description, type, content_markdown, duration, video_url, mux_playback_id, youtube_id, unit_id')
-      .eq('id', lessonId)
-      .single();
+    const lessonResult = await admin.query(
+      `SELECT id, title, description, type, content_markdown, duration,
+              video_url, mux_playback_id, youtube_id, unit_id
+       FROM lessons
+       WHERE id = $1`,
+      [lessonId]
+    );
 
-    if (lessonError || !lesson) {
+    if (lessonResult.rows.length === 0) {
       return fail('Lesson not found', 404);
     }
 
+    const lesson = lessonResult.rows[0];
+
     // Check sequential locking (F6.2)
     // Find the lesson's position in the course
-    const { data: unit } = await admin
-      .from('units')
-      .select('id, course_id, order_index')
-      .eq('id', lesson.unit_id)
-      .single();
+    const unitResult = await admin.query(
+      `SELECT id, course_id, order_index FROM units WHERE id = $1`,
+      [lesson.unit_id]
+    );
 
-    if (unit) {
+    if (unitResult.rows.length > 0) {
+      const unit = unitResult.rows[0];
+
       // Get all lessons in order for this course
-      const { data: allUnits } = await admin
-        .from('units')
-        .select('id, order_index')
-        .eq('course_id', unit.course_id)
-        .order('order_index', { ascending: true });
+      const allLessonsResult = await admin.query(
+        `SELECT l.id, l.order_index
+         FROM lessons l
+         JOIN units u ON u.id = l.unit_id
+         WHERE u.course_id = $1
+         ORDER BY u.order_index ASC, l.order_index ASC`,
+        [unit.course_id]
+      );
 
-      if (allUnits && allUnits.length > 0) {
-        const unitIds = allUnits.map((u) => u.id);
-        const { data: allLessons } = await admin
-          .from('lessons')
-          .select('id, unit_id, order_index')
-          .in('unit_id', unitIds)
-          .order('order_index', { ascending: true });
+      if (allLessonsResult.rows.length > 0) {
+        const allLessons = allLessonsResult.rows;
+        // Find this lesson's position
+        const lessonIdx = allLessons.findIndex((l: { id: string }) => l.id === lessonId);
+        if (lessonIdx > 0) {
+          // Check all previous lessons are completed
+          const prevLessonIds = allLessons.slice(0, lessonIdx).map((l: { id: string }) => l.id);
+          const progressResult = await admin.query(
+            `SELECT lesson_id, completed
+             FROM user_progress
+             WHERE user_id = $1 AND lesson_id = ANY($2)`,
+            [user.id, prevLessonIds]
+          );
 
-        if (allLessons) {
-          // Find this lesson's position
-          const lessonIdx = allLessons.findIndex((l) => l.id === lessonId);
-          if (lessonIdx > 0) {
-            // Check all previous lessons are completed
-            const prevLessonIds = allLessons.slice(0, lessonIdx).map((l) => l.id);
-            const { data: progress } = await admin
-              .from('user_progress')
-              .select('lesson_id, completed')
-              .eq('user_id', user.id)
-              .in('lesson_id', prevLessonIds);
+          const completedIds = new Set(
+            (progressResult.rows || []).filter((p: { completed: boolean }) => p.completed).map((p: { lesson_id: string }) => p.lesson_id)
+          );
 
-            const completedIds = new Set(
-              (progress || []).filter((p) => p.completed).map((p) => p.lesson_id)
-            );
-
-            const allPrevComplete = prevLessonIds.every((id) => completedIds.has(id));
-            if (!allPrevComplete) {
-              return fail('This lesson is locked. Complete previous lessons first.', 403);
-            }
+          const allPrevComplete = prevLessonIds.every((id: string) => completedIds.has(id));
+          if (!allPrevComplete) {
+            return fail('This lesson is locked. Complete previous lessons first.', 403);
           }
         }
       }
     }
 
     // Check if quiz exists for this lesson
-    const { data: quiz } = await admin
-      .from('quizzes')
-      .select('id')
-      .eq('lesson_id', lessonId)
-      .single();
+    const quizResult = await admin.query(
+      `SELECT id FROM quizzes WHERE lesson_id = $1 LIMIT 1`,
+      [lessonId]
+    );
 
     const content: LessonContent = {
       id: lesson.id,
@@ -125,7 +120,7 @@ export async function GET(req: Request) {
       videoUrl: lesson.video_url ?? null,
       muxPlaybackId: lesson.mux_playback_id ?? null,
       youtubeId: lesson.youtube_id ?? null,
-      hasQuiz: !!quiz,
+      hasQuiz: quizResult.rows.length > 0,
     };
 
     return ok(content);

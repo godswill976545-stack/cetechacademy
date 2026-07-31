@@ -25,57 +25,57 @@ export async function GET() {
     const { admin, user } = ctx;
 
     // Fetch full user record with role and student fields
-    const { data: userData, error: userError } = await admin
-      .from('users')
-      .select(`
-        id, email, full_name, avatar_url, role, student_code,
-        declared_track, declared_level, assigned_tracks,
-        payment_status, is_verified
-      `)
-      .eq('id', user.id)
-      .single();
+    const userResult = await admin.query(
+      `SELECT id, email, full_name, avatar_url, role, student_code,
+         declared_track, declared_level, assigned_tracks,
+         payment_status, is_verified
+       FROM users
+       WHERE id = $1`,
+      [user.id]
+    );
 
-    if (userError || !userData) return fail('User not found', 404);
+    if (userResult.rows.length === 0) return fail('User not found', 404);
+    const userData = userResult.rows[0];
 
     // Fetch latest application status
-    const { data: application } = await admin
-      .from('applications')
-      .select('status, cohort_id, track_id')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const appResult = await admin.query(
+      `SELECT status, cohort_id, track_id
+       FROM applications
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [user.id]
+    );
+
+    const application = appResult.rows[0];
 
     // Fetch cohort name if linked
     let cohortName: string | null = null;
     let trackName: string | null = null;
 
     if (application?.cohort_id) {
-      const { data: cohort } = await admin
-        .from('cohorts')
-        .select('name')
-        .eq('id', application.cohort_id)
-        .single();
-      cohortName = cohort?.name ?? null;
+      const cohortResult = await admin.query(
+        'SELECT name FROM cohorts WHERE id = $1',
+        [application.cohort_id]
+      );
+      cohortName = cohortResult.rows[0]?.name ?? null;
     }
 
     if (application?.track_id) {
-      const { data: track } = await admin
-        .from('tracks')
-        .select('name')
-        .eq('id', application.track_id)
-        .single();
-      trackName = track?.name ?? null;
+      const trackResult = await admin.query(
+        'SELECT name FROM tracks WHERE id = $1',
+        [application.track_id]
+      );
+      trackName = trackResult.rows[0]?.name ?? null;
     }
 
     // If no track from application, try from user's declared_track
     if (!trackName && userData.declared_track) {
-      const { data: track } = await admin
-        .from('tracks')
-        .select('name')
-        .eq('slug', userData.declared_track)
-        .maybeSingle();
-      trackName = track?.name ?? null;
+      const trackResult = await admin.query(
+        'SELECT name FROM tracks WHERE slug = $1',
+        [userData.declared_track]
+      );
+      trackName = trackResult.rows[0]?.name ?? null;
     }
 
     const profile: StudentProfile = {
@@ -84,9 +84,9 @@ export async function GET() {
       fullName: userData.full_name,
       avatarUrl: userData.avatar_url,
       role: userData.role ?? 'STUDENT',
-      studentCode: userData.student_code ?? null,
-      declaredTrack: userData.declared_track ?? null,
-      declaredLevel: userData.declared_level ?? null,
+      studentCode: userData.student_code,
+      declaredTrack: userData.declared_track,
+      declaredLevel: userData.declared_level,
       assignedTracks: userData.assigned_tracks ?? [],
       paymentStatus: userData.payment_status,
       isVerified: userData.is_verified,

@@ -26,21 +26,25 @@ export async function POST(req: Request) {
     const answerMap = answers as Record<string, unknown>;
 
     // Find the quiz for this lesson.
-    const { data: quiz } = await admin
-      .from('quizzes')
-      .select('id')
-      .eq('lesson_id', lessonId)
-      .single();
+    const quizResult = await admin.query(
+      `SELECT id FROM quizzes WHERE lesson_id = $1 LIMIT 1`,
+      [lessonId]
+    );
+    const quiz = quizResult.rows[0];
     if (!quiz) return fail('Quiz not found for this lesson', 404);
 
-    // Fetch questions + correct answers.
-    const { data: questions, error: qError } = await admin
-      .from('questions')
-      .select('id, order_index, question_answers ( correct_answer )')
-      .eq('quiz_id', quiz.id)
-      .order('order_index', { ascending: true });
+    // Fetch questions + correct answers via JOIN
+    const questionsResult = await admin.query(
+      `SELECT q.id, q.order_index, qa.correct_answer
+       FROM questions q
+       JOIN question_answers qa ON qa.question_id = q.id
+       WHERE q.quiz_id = $1
+       ORDER BY q.order_index ASC`,
+      [quiz.id]
+    );
 
-    if (qError || !questions || questions.length === 0) {
+    const questions = questionsResult.rows;
+    if (!questions || questions.length === 0) {
       return fail('Quiz has no questions', 400);
     }
 
@@ -48,8 +52,7 @@ export async function POST(req: Request) {
     const totalCount = questions.length;
     questions.forEach((q, idx) => {
       const userAnswer = answerMap[idx];
-      const correctAnswer = (q.question_answers as { correct_answer?: string }[] | undefined)?.[0]
-        ?.correct_answer;
+      const correctAnswer = q.correct_answer;
       if (userAnswer !== undefined && correctAnswer !== undefined && String(userAnswer) === correctAnswer) {
         correctCount++;
       }
@@ -58,14 +61,16 @@ export async function POST(req: Request) {
     const score = Math.round((correctCount / totalCount) * 100);
     const passed = score >= 70;
 
-    await admin.from('user_progress').upsert(
-      {
-        user_id: user.id,
-        lesson_id: lessonId,
-        completed: passed,
-        completed_at: passed ? new Date().toISOString() : null,
-      },
-      { onConflict: 'user_id, lesson_id' }
+    // Upsert user progress (INSERT ... ON CONFLICT)
+    const completedAt = passed ? new Date().toISOString() : null;
+
+    await admin.query(
+      `INSERT INTO user_progress (user_id, lesson_id, completed, completed_at)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, lesson_id) DO UPDATE SET
+         completed = EXCLUDED.completed,
+         completed_at = EXCLUDED.completed_at`,
+      [user.id, lessonId, passed, completedAt]
     );
 
     return ok({ score, correctCount, totalCount, passed });

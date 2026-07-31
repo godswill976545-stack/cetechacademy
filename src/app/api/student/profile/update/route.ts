@@ -31,16 +31,34 @@ export async function POST(req: Request) {
       return fail('No valid fields to update', 400);
     }
 
-    safeUpdates.updated_at = new Date().toISOString();
+    const now = new Date().toISOString();
 
-    const { error } = await admin
-      .from('users')
-      .update(safeUpdates)
-      .eq('id', user.id);
+    // Build dynamic UPDATE query
+    const setClauses: string[] = [];
+    const values: unknown[] = [];
+    let paramIndex = 1;
 
-    if (error) {
-      console.error('Profile update error:', error);
-      return fail('Failed to update profile', 500);
+    for (const field of ALLOWED_FIELDS) {
+      if (field in safeUpdates) {
+        setClauses.push(`${field} = $${paramIndex}`);
+        values.push(safeUpdates[field]);
+        paramIndex++;
+      }
+    }
+
+    setClauses.push(`updated_at = $${paramIndex}`);
+    values.push(now);
+    paramIndex++;
+
+    values.push(user.id);
+
+    const result = await admin.query(
+      `UPDATE users SET ${setClauses.join(', ')} WHERE id = $${paramIndex}`,
+      values
+    );
+
+    if (result.rowCount === 0) {
+      return fail('User not found', 404);
     }
 
     return ok({ message: 'Profile updated successfully' });

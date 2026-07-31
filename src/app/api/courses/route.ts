@@ -8,70 +8,63 @@ export async function GET() {
     if (isAuthFailure(ctx)) return fail(ctx.error, ctx.status);
     const { admin } = ctx;
 
-    // Most recent course (single-course model for now).
-    const { data: latest } = await admin
-      .from('courses')
-      .select('id')
-      .order('created_at', { ascending: false })
-      .limit(1);
+    // Most recent course (single-course model for now)
+    const latestResult = await admin.query(
+      `SELECT id FROM courses ORDER BY created_at DESC LIMIT 1`
+    );
+    const courseId = latestResult.rows[0]?.id;
 
-    const courseId = latest?.[0]?.id;
     if (!courseId) return ok<Course | null>(null);
 
-    const { data, error } = await admin
-      .from('courses')
-      .select(
-        `id, title, description,
-         units ( id, title, order_index,
-           lessons ( id, title, type, duration, youtube_id, description, order_index )
-         )`
-      )
-      .eq('id', courseId)
-      .order('order_index', { referencedTable: 'units', ascending: true })
-      .single();
+    // Fetch course with nested units and lessons via JOINs
+    const courseResult = await admin.query(
+      `SELECT c.id, c.title, c.description,
+              u.id AS unit_id, u.title AS unit_title, u.order_index AS unit_order,
+              l.id AS lesson_id, l.title AS lesson_title, l.type AS lesson_type,
+              l.duration AS lesson_duration, l.youtube_id, l.description AS lesson_description, l.order_index AS lesson_order
+       FROM courses c
+       JOIN units u ON u.course_id = c.id
+       JOIN lessons l ON l.unit_id = u.id
+       WHERE c.id = $1
+       ORDER BY u.order_index ASC, l.order_index ASC`,
+      [courseId]
+    );
 
-    if (error || !data) return ok<Course | null>(null);
+    if (courseResult.rows.length === 0) return ok<Course | null>(null);
+
+    // Reconstruct nested structure
+    const unitsMap: Record<string, Unit> = {};
+
+    for (const row of courseResult.rows) {
+      const unitId = row.unit_id;
+      if (!unitsMap[unitId]) {
+        unitsMap[unitId] = {
+          id: unitId,
+          title: row.unit_title,
+          orderIndex: row.unit_order,
+          lessons: [],
+        };
+      }
+      unitsMap[unitId].lessons.push({
+        id: row.lesson_id,
+        title: row.lesson_title,
+        type: (row.lesson_type as LessonType) || 'video',
+        duration: row.lesson_duration ?? null,
+        youtubeId: row.youtube_id ?? null,
+        description: row.lesson_description ?? null,
+        orderIndex: row.lesson_order,
+      });
+    }
 
     const course: Course = {
-      id: data.id,
-      title: data.title,
-      description: data.description ?? null,
-      units: ((data.units as unknown[]) || [])
-        .map((u): Unit => {
-          const unit = u as {
-            id: string;
-            title: string;
-            order_index: number;
-            lessons?: unknown[];
-          };
-          return {
-            id: unit.id,
-            title: unit.title,
-            orderIndex: unit.order_index,
-            lessons: (unit.lessons || [])
-              .map((l): Lesson => {
-                const lesson = l as {
-                  id: string;
-                  title: string;
-                  type?: string;
-                  duration?: string;
-                  youtube_id?: string;
-                  description?: string;
-                  order_index: number;
-                };
-                return {
-                  id: lesson.id,
-                  title: lesson.title,
-                  type: (lesson.type as LessonType) || 'video',
-                  duration: lesson.duration ?? null,
-                  youtubeId: lesson.youtube_id ?? null,
-                  description: lesson.description ?? null,
-                  orderIndex: lesson.order_index,
-                };
-              })
-              .sort((a, b) => a.orderIndex - b.orderIndex),
-          };
-        })
+      id: courseResult.rows[0].id,
+      title: courseResult.rows[0].title,
+      description: courseResult.rows[0].description ?? null,
+      units: Object.values(unitsMap)
+        .map((unit) => ({
+          ...unit,
+          lessons: unit.lessons.sort((a, b) => a.orderIndex - b.orderIndex),
+        }))
         .sort((a, b) => a.orderIndex - b.orderIndex),
     };
 

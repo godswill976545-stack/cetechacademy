@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { getPool } from '@/lib/neon/server';
 import { NextResponse } from 'next/server';
 
 export async function POST(req: Request) {
@@ -8,16 +8,15 @@ export async function POST(req: Request) {
 
     const body = await req.text();
 
-    // Require both secret and signature to be present
     if (!secret) {
       console.error('PAYSTACK_SECRET is not configured');
       return NextResponse.json({ error: 'Webhook secret not configured' }, { status: 500 });
     }
-    
+
     if (!signature) {
       return NextResponse.json({ error: 'Missing signature header' }, { status: 401 });
     }
-    
+
     const encoder = new TextEncoder();
     const key = await crypto.subtle.importKey(
       'raw',
@@ -42,20 +41,18 @@ export async function POST(req: Request) {
       const email = payload.data.customer?.email;
 
       if (reference && email && status === 'success') {
-        const supabaseAdmin = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.SUPABASE_SERVICE_ROLE_KEY!,
-          { auth: { persistSession: false } }
+        const pool = getPool();
+
+        const userResult = await pool.query(
+          'SELECT id FROM users WHERE email = $1',
+          [email]
         );
 
-        const { data: user } = await supabaseAdmin
-          .from('users')
-          .select('id')
-          .eq('email', email)
-          .single();
-
-        if (user) {
-          await supabaseAdmin.from('users').update({ payment_status: 'paid' }).eq('id', user.id);
+        if (userResult.rows.length > 0) {
+          await pool.query(
+            'UPDATE users SET payment_status = $1 WHERE id = $2',
+            ['paid', userResult.rows[0].id]
+          );
         }
       }
     }

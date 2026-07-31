@@ -10,14 +10,14 @@ export async function GET() {
     if (isAuthFailure(ctx)) return fail(ctx.error, ctx.status);
     const { admin, user } = ctx;
 
-    const { data, error } = await admin
-      .from('user_progress')
-      .select('lesson_id, completed, completed_at')
-      .eq('user_id', user.id);
+    const { rows } = await admin.query(
+      `SELECT lesson_id, completed, completed_at
+       FROM user_progress
+       WHERE user_id = $1`,
+      [user.id]
+    );
 
-    if (error) return fail('Failed to load progress', 500);
-
-    const items: ProgressItem[] = (data || []).map((p) => ({
+    const items: ProgressItem[] = (rows || []).map((p) => ({
       lessonId: p.lesson_id,
       completed: !!p.completed,
       completedAt: p.completed_at ?? null,
@@ -51,21 +51,19 @@ export async function POST(req: Request) {
     }
 
     // Ensure the lesson exists (prevents writing progress for arbitrary ids).
-    const { data: lesson } = await admin.from('lessons').select('id').eq('id', lessonId).single();
-    if (!lesson) return fail('Lesson not found', 404);
+    const lessonResult = await admin.query('SELECT id FROM lessons WHERE id = $1', [lessonId]);
+    if (lessonResult.rows.length === 0) return fail('Lesson not found', 404);
 
     const completedAt = completed ? new Date().toISOString() : null;
-    const { error } = await admin.from('user_progress').upsert(
-      {
-        user_id: user.id,
-        lesson_id: lessonId,
-        completed,
-        completed_at: completedAt,
-      },
-      { onConflict: 'user_id, lesson_id' }
-    );
 
-    if (error) return fail('Failed to update progress', 500);
+    await admin.query(
+      `INSERT INTO user_progress (user_id, lesson_id, completed, completed_at)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, lesson_id) DO UPDATE SET
+         completed = EXCLUDED.completed,
+         completed_at = EXCLUDED.completed_at`,
+      [user.id, lessonId, completed, completedAt]
+    );
 
     const item: ProgressItem = { lessonId, completed, completedAt };
     return ok(item);

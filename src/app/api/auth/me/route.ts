@@ -7,13 +7,16 @@ export async function GET() {
     if (isAuthFailure(ctx)) return fail(ctx.error, ctx.status);
     const { admin, user } = ctx;
 
-    const { data, error } = await admin
-      .from('users')
-      .select('id, email, full_name, avatar_url, payment_status, is_verified')
-      .eq('id', user.id)
-      .single();
+    const { rows } = await admin.query(
+      `SELECT id, email, full_name, avatar_url, payment_status, is_verified
+       FROM users
+       WHERE id = $1`,
+      [user.id]
+    );
 
-    if (error || !data) return fail('User not found', 404);
+    if (rows.length === 0) return fail('User not found', 404);
+
+    const data = rows[0];
 
     return ok({
       supabaseUserId: data.id,

@@ -34,14 +34,12 @@ export async function GET() {
     if (isAuthFailure(ctx)) return fail(ctx.error, ctx.status);
     const { admin, user } = ctx;
 
-    // Fetch the latest course with nested units and lessons
-    const { data: latest } = await admin
-      .from('courses')
-      .select('id')
-      .order('created_at', { ascending: false })
-      .limit(1);
+    // Fetch the latest course (single-course model)
+    const latestResult = await admin.query(
+      `SELECT id FROM courses ORDER BY created_at DESC LIMIT 1`
+    );
+    const courseId = latestResult.rows[0]?.id;
 
-    const courseId = latest?.[0]?.id;
     if (!courseId) {
       return ok<CurriculumData>({
         modules: [],
@@ -52,19 +50,21 @@ export async function GET() {
       });
     }
 
-    const { data: course, error: courseError } = await admin
-      .from('courses')
-      .select(`
-        id,
-        units ( id, title, order_index,
-          lessons ( id, title, type, duration, order_index )
-        )
-      `)
-      .eq('id', courseId)
-      .order('order_index', { referencedTable: 'units', ascending: true })
-      .single();
+    // Fetch course with nested units and lessons via JOINs
+    // Units ordered by order_index, lessons ordered by order_index within each unit
+    const courseResult = await admin.query(
+      `SELECT c.id, u.id AS unit_id, u.title AS unit_title, u.order_index AS unit_order,
+              l.id AS lesson_id, l.title AS lesson_title, l.type AS lesson_type,
+              l.duration AS lesson_duration, l.order_index AS lesson_order
+       FROM courses c
+       JOIN units u ON u.course_id = c.id
+       JOIN lessons l ON l.unit_id = u.id
+       WHERE c.id = $1
+       ORDER BY u.order_index ASC, l.order_index ASC`,
+      [courseId]
+    );
 
-    if (courseError || !course) {
+    if (courseResult.rows.length === 0) {
       return ok<CurriculumData>({
         modules: [],
         totalLessons: 0,
@@ -75,74 +75,56 @@ export async function GET() {
     }
 
     // Fetch all user progress for this course's lessons
-    const allLessonIds: string[] = [];
-    const units = (course.units as unknown[]) || [];
-    for (const u of units) {
-      const unit = u as { lessons?: { id: string }[] };
-      if (unit.lessons) {
-        for (const l of unit.lessons) {
-          allLessonIds.push(l.id);
-        }
-      }
-    }
+    const allLessonIds: string[] = courseResult.rows.map(r => r.lesson_id);
+    const uniqueLessonIds = [...new Set(allLessonIds)];
 
     let progressMap: Record<string, { completed: boolean; completedAt: string | null }> = {};
-    if (allLessonIds.length > 0) {
-      const { data: progressData } = await admin
-        .from('user_progress')
-        .select('lesson_id, completed, completed_at')
-        .eq('user_id', user.id)
-        .in('lesson_id', allLessonIds);
+    if (uniqueLessonIds.length > 0) {
+      const progressResult = await admin.query(
+        `SELECT lesson_id, completed, completed_at
+         FROM user_progress
+         WHERE user_id = $1 AND lesson_id = ANY($2)`,
+        [user.id, uniqueLessonIds]
+      );
 
-      if (progressData) {
-        for (const p of progressData) {
-          progressMap[p.lesson_id] = {
-            completed: !!p.completed,
-            completedAt: p.completed_at ?? null,
-          };
-        }
+      for (const p of progressResult.rows) {
+        progressMap[p.lesson_id] = {
+          completed: !!p.completed,
+          completedAt: p.completed_at ?? null,
+        };
       }
     }
 
     // Build flat ordered lesson list for locking logic
     const flatLessons: { id: string; unitIndex: number; lessonIndex: number }[] = [];
-    const sortedUnits = units
-      .map((u) => {
-        const unit = u as {
-          id: string;
-          title: string;
-          order_index: number;
-          lessons?: unknown[];
-        };
-        return {
-          ...unit,
-          lessons: (unit.lessons || [])
-            .map((l) => {
-              const lesson = l as {
-                id: string;
-                title: string;
-                type?: string;
-                duration?: string;
-                order_index: number;
-              };
-              return {
-                id: lesson.id,
-                title: lesson.title,
-                type: lesson.type || 'video',
-                duration: lesson.duration ?? null,
-                orderIndex: lesson.order_index,
-              };
-            })
-            .sort((a: { orderIndex: number }, b: { orderIndex: number }) => a.orderIndex - b.orderIndex),
-        };
-      })
-      .sort((a: { order_index: number }, b: { order_index: number }) => a.order_index - b.order_index);
+    const unitsMap: Record<string, { id: string; title: string; order_index: number; lessons: { id: string; title: string; type: string; duration: string | null; order_index: number }[] }> = {};
 
-    sortedUnits.forEach((unit, uIdx) => {
-      unit.lessons.forEach((lesson: { id: string; title: string; type: string; duration: string | null; orderIndex: number }, lIdx: number) => {
-        flatLessons.push({ id: lesson.id, unitIndex: uIdx, lessonIndex: lIdx });
+    // Group by unit (already ordered by unit_index ASC, lesson_order ASC)
+    let unitOrder = 0;
+    let lastUnitId: string | null = null;
+
+    for (const row of courseResult.rows) {
+      const unitId = row.unit_id;
+      if (unitId !== lastUnitId) {
+        unitOrder++;
+        lastUnitId = unitId;
+        unitsMap[unitId] = {
+          id: unitId,
+          title: row.unit_title,
+          order_index: row.unit_order,
+          lessons: [],
+        };
+      }
+      const lessonOrder = unitsMap[unitId].lessons.length;
+      unitsMap[unitId].lessons.push({
+        id: row.lesson_id,
+        title: row.lesson_title,
+        type: row.lesson_type || 'video',
+        duration: row.lesson_duration ?? null,
+        order_index: row.lesson_order,
       });
-    });
+      flatLessons.push({ id: row.lesson_id, unitIndex: unitOrder - 1, lessonIndex: lessonOrder });
+    }
 
     // Sequential locking: a lesson is unlocked only if all previous lessons are completed
     let currentLessonId: string | null = null;
@@ -172,22 +154,30 @@ export async function GET() {
     let totalLessons = 0;
     let completedLessons = 0;
 
+    const sortedUnits = Object.values(unitsMap).sort((a, b) => a.order_index - b.order_index);
+
     const modules: CurriculumModule[] = sortedUnits.map((unit) => {
-      const lessons: CurriculumLesson[] = unit.lessons.map((lesson: { id: string; title: string; type: string; duration: string | null; orderIndex: number }) => {
-        const prog = progressMap[lesson.id];
-        const state = lessonStates[lesson.id] || { locked: true, isCurrent: false };
+      const lessons: CurriculumLesson[] = unit.lessons
+        .sort((a, b) => a.order_index - b.order_index)
+        .map((lesson) => {
+          const prog = progressMap[lesson.id];
+          const state = lessonStates[lesson.id] || { locked: true, isCurrent: false };
 
-        totalLessons++;
-        if (prog?.completed) completedLessons++;
+          totalLessons++;
+          if (prog?.completed) completedLessons++;
 
-        return {
-          ...lesson,
-          completed: prog?.completed ?? false,
-          completedAt: prog?.completedAt ?? null,
-          locked: state.locked,
-          isCurrent: state.isCurrent,
-        };
-      });
+          return {
+            id: lesson.id,
+            title: lesson.title,
+            type: lesson.type,
+            duration: lesson.duration,
+            orderIndex: lesson.order_index,
+            completed: prog?.completed ?? false,
+            completedAt: prog?.completedAt ?? null,
+            locked: state.locked,
+            isCurrent: state.isCurrent,
+          };
+        });
 
       return {
         id: unit.id,
